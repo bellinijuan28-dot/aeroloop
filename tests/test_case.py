@@ -133,3 +133,44 @@ def test_boundary_patch_parser_ignores_the_header(tmp_path: Path) -> None:
     patches = read_boundary_patches(tmp_path)
     assert "FoamFile" not in patches
     assert set(patches) == {"inlet", "ahmed"}
+
+
+def test_transient_case_writes_pimple_controls(spec: CaseSpec, tmp_path: Path) -> None:
+    from dataclasses import replace
+
+    from aeroloop.cfd.case import TransientSpec
+
+    transient = replace(spec, transient=TransientSpec(end_time_s=0.8, averaging_start_s=0.3))
+    assert transient.application == "pimpleFoam"
+    case_dir = write_case(tmp_path / "urans", transient)
+
+    control = (case_dir / "system" / "controlDict").read_text()
+    assert "application     pimpleFoam;" in control
+    assert "adjustTimeStep  yes;" in control
+    assert "maxCo" in control
+
+    solution = (case_dir / "system" / "fvSolution").read_text()
+    assert "PIMPLE" in solution
+    assert "SIMPLE\n{" not in solution
+    # PIMPLE requires the tight final-corrector solvers.
+    assert "pFinal" in solution
+
+    schemes = (case_dir / "system" / "fvSchemes").read_text()
+    assert "default         backward;" in schemes
+    assert "steadyState" not in schemes
+    # "bounded" exists to compensate for a missing ddt term; wrong once ddt is real.
+    assert "bounded Gauss" not in schemes
+
+
+def test_steady_case_keeps_simple_controls(spec: CaseSpec, tmp_path: Path) -> None:
+    case_dir = write_case(tmp_path / "steady", spec)
+    assert spec.application == "simpleFoam"
+    assert "SIMPLE" in (case_dir / "system" / "fvSolution").read_text()
+    assert "steadyState" in (case_dir / "system" / "fvSchemes").read_text()
+
+
+def test_transient_averaging_window_must_be_non_empty() -> None:
+    from aeroloop.cfd.case import TransientSpec
+
+    with pytest.raises(ConfigError, match="must be before"):
+        TransientSpec(end_time_s=0.5, averaging_start_s=0.5)

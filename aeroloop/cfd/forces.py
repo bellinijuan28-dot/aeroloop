@@ -350,6 +350,143 @@ def assess(
     return result
 
 
+@dataclass(frozen=True)
+class TransientCriteria:
+    """Thresholds defining a statistically converged time average.
+
+    Deliberately *not* the steady criteria. Two of those do not transfer:
+
+    * Oscillation of Cd is not an error here, it is the physics -- a shedding
+      wake genuinely produces a fluctuating drag. Rejecting a run for it would
+      reject every correct URANS result. The standard deviation is reported as
+      the amplitude of the fluctuation, never used as a pass/fail test.
+    * Per-timestep residuals say nothing about whether the *average* has
+      settled. What matters is that the running mean has stopped moving.
+
+    Attributes:
+        min_samples: Minimum number of samples inside the averaging window.
+        max_mean_drift: Maximum permitted difference between the mean of the
+            first and second halves of the averaging window, relative to the
+            overall mean. This is the statistical-convergence test.
+        min_flow_throughs: Minimum number of body-length convective times the
+            averaging window must span. Averaging over less than a few shedding
+            cycles produces a mean that depends on where the window happens to
+            start.
+    """
+
+    min_samples: int = 300
+    max_mean_drift: float = 0.005
+    min_flow_throughs: float = 5.0
+
+
+def assess_transient(
+    case_dir: Path,
+    averaging_start_s: float,
+    body_length_m: float,
+    u_inf_m_s: float,
+    symmetry_factor: float = 1.0,
+    criteria: TransientCriteria | None = None,
+) -> ForceResult:
+    """Time-average a URANS run and decide whether the average has settled.
+
+    Args:
+        case_dir: The OpenFOAM case directory.
+        averaging_start_s: Samples before this physical time are discarded as
+            startup transient.
+        body_length_m: Reference length used to form the convective time.
+        u_inf_m_s: Freestream speed.
+        symmetry_factor: Coefficient multiplier for a half model.
+        criteria: Acceptance thresholds.
+
+    Returns:
+        A :class:`ForceResult` whose ``cd`` is the time-averaged coefficient and
+        whose ``cd_std`` is the amplitude of the physical fluctuation, not an
+        error bar on the mean.
+    """
+    criteria = criteria or TransientCriteria()
+    coeffs = read_coefficients(case_dir, symmetry_factor)
+
+    time = coeffs["Time"]
+    cd = _column(coeffs, "Cd", "cd")
+    cl = _column(coeffs, "Cl", "cl")
+
+    mask = time >= averaging_start_s
+    n_window = int(mask.sum())
+    problems: list[str] = []
+
+    if n_window == 0:
+        return ForceResult(
+            cd=float("nan"), cl=float("nan"), cd_std=float("nan"),
+            cl_std=float("nan"), cd_drift=float("nan"),
+            n_iterations=len(time), window=0, max_final_residual=float("nan"),
+            converged=False, forces_stationary=False,
+            reason=(
+                f"no samples after averaging_start_s={averaging_start_s:g} s; "
+                f"the run ended at t={float(time[-1]):g} s"
+            ),
+        )
+
+    tail_cd = cd[mask]
+    tail_cl = cl[mask]
+    cd_mean = float(np.mean(tail_cd))
+    cl_mean = float(np.mean(tail_cl))
+    cd_std = float(np.std(tail_cd))
+    cl_std = float(np.std(tail_cl))
+
+    half = max(1, n_window // 2)
+    drift = float(abs(np.mean(tail_cd[-half:]) - np.mean(tail_cd[:half])))
+    denom = abs(cd_mean) if abs(cd_mean) > 1e-12 else 1.0
+    rel_drift = drift / denom
+
+    span_s = float(time[-1] - averaging_start_s)
+    convective_s = body_length_m / u_inf_m_s
+    flow_throughs = span_s / convective_s if convective_s > 0 else 0.0
+
+    if n_window < criteria.min_samples:
+        problems.append(
+            f"only {n_window} samples in the averaging window "
+            f"(need >= {criteria.min_samples})"
+        )
+    if flow_throughs < criteria.min_flow_throughs:
+        problems.append(
+            f"averaging window spans {flow_throughs:.1f} convective times "
+            f"(need >= {criteria.min_flow_throughs:g})"
+        )
+    if not math.isfinite(cd_mean):
+        problems.append("time-averaged Cd is not finite")
+    if rel_drift > criteria.max_mean_drift:
+        problems.append(
+            f"time-averaged Cd has not settled: the two halves of the window "
+            f"differ by {rel_drift:.2%} (limit {criteria.max_mean_drift:.2%})"
+        )
+
+    converged = not problems
+    result = ForceResult(
+        cd=cd_mean,
+        cl=cl_mean,
+        cd_std=cd_std,
+        cl_std=cl_std,
+        cd_drift=rel_drift,
+        n_iterations=len(time),
+        window=n_window,
+        max_final_residual=float("nan"),
+        converged=converged,
+        forces_stationary=converged,
+        reason="converged" if converged else "; ".join(problems),
+    )
+    log.info(
+        "transient convergence assessed",
+        extra={
+            "case_dir": str(case_dir),
+            "averaging_start_s": averaging_start_s,
+            "flow_throughs": flow_throughs,
+            "cd_fluctuation_percent": 100.0 * cd_std / denom,
+            **result.as_dict(),
+        },
+    )
+    return result
+
+
 def require_converged(
     case_dir: Path,
     symmetry_factor: float = 1.0,

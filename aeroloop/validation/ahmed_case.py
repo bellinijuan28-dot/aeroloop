@@ -17,8 +17,9 @@ compare two different flows.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
+from typing import Literal
 
 from aeroloop.cfd.case import (
     CaseSpec,
@@ -28,6 +29,7 @@ from aeroloop.cfd.case import (
     MeshSpec,
     RefinementBox,
     SolverSpec,
+    TransientSpec,
 )
 from aeroloop.geom.ahmed import AhmedGeometry, write_stl
 
@@ -86,6 +88,24 @@ def wake_boxes(geom: AhmedGeometry) -> tuple[RefinementBox, ...]:
     )
 
 
+#: URANS controls for the Ahmed cases.
+#:
+#: The convective time is L/U = 1.044/40 = 26.1 ms. Averaging from 0.3 s to
+#: 0.8 s therefore spans ~19 body-length convective times, comfortably more than
+#: the handful of shedding cycles needed for a stable mean, and the first 0.3 s
+#: (~11 convective times) is discarded as startup transient.
+AHMED_TRANSIENT = TransientSpec(
+    end_time_s=0.8,
+    averaging_start_s=0.3,
+    initial_delta_t_s=1.0e-5,
+    max_courant=5.0,
+    write_interval_s=0.2,
+    n_outer_correctors=2,
+    n_correctors=1,
+    n_non_orthogonal_correctors=1,
+)
+
+
 def build_spec(
     slant_angle_deg: float,
     level: AhmedMeshLevel,
@@ -95,15 +115,28 @@ def build_spec(
     domain: Domain | None = None,
     surface_levels: tuple[int, int] = (3, 4),
     n_layers: int = 3,
+    regime: Literal["steady", "transient"] = "steady",
+    transient: TransientSpec | None = None,
 ) -> tuple[CaseSpec, AhmedGeometry]:
-    """Build the CaseSpec and geometry for one Ahmed validation run."""
+    """Build the CaseSpec and geometry for one Ahmed validation run.
+
+    Args:
+        regime: ``"steady"`` runs simpleFoam; ``"transient"`` runs pimpleFoam
+            and reports a time-averaged coefficient. Above the critical slant
+            angle the wake sheds and the steady solver never reaches a steady
+            state, so the transient regime is the physically appropriate one.
+        transient: Overrides :data:`AHMED_TRANSIENT` when ``regime`` is
+            ``"transient"``.
+    """
     geom = AhmedGeometry(slant_angle_deg=slant_angle_deg)
     stl_dir.mkdir(parents=True, exist_ok=True)
+    transient_spec = (transient or AHMED_TRANSIENT) if regime == "transient" else None
+    suffix = "_urans" if transient_spec is not None else ""
     stl_path = stl_dir / f"ahmed_{slant_angle_deg:g}deg.stl"
     mesh_obj = write_stl(geom, str(stl_path))
 
     spec = CaseSpec(
-        name=f"ahmed_{slant_angle_deg:g}deg_{level.name}",
+        name=f"ahmed_{slant_angle_deg:g}deg_{level.name}{suffix}",
         stl_path=stl_path,
         body_patch_name="ahmed",
         body_length_m=geom.length_m,
@@ -147,6 +180,11 @@ def build_spec(
             write_interval=max(500, end_iteration // 2),
             n_processors=n_processors,
             potential_flow_init=True,
+        ),
+        transient=(
+            replace(transient_spec, n_processors=n_processors)
+            if transient_spec is not None
+            else None
         ),
         ground="stationary",
         yaw_deg=0.0,

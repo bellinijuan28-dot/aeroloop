@@ -207,7 +207,7 @@ def parse_check_mesh(log_path: Path) -> MeshStats:
 
 
 def _mesh_script(spec: CaseSpec) -> str:
-    n = spec.solver.n_processors
+    n = spec.n_processors
     par = f"mpirun --allow-run-as-root -np {n}" if n > 1 else ""
     snappy = (
         f"{par} snappyHexMesh -overwrite -parallel" if n > 1 else "snappyHexMesh -overwrite"
@@ -352,19 +352,25 @@ def generate_mesh(
 
 
 def _solve_script(spec: CaseSpec) -> str:
-    n = spec.solver.n_processors
+    n = spec.n_processors
     par = f"mpirun --allow-run-as-root -np {n}"
+    app = spec.application
+    init = (
+        spec.transient.potential_flow_init
+        if spec.transient is not None
+        else spec.solver.potential_flow_init
+    )
     lines = ["set -o pipefail"]
     if n > 1:
         lines.append("decomposePar -force -latestTime 2>&1 | tail -10")
-        if spec.solver.potential_flow_init:
+        if init:
             lines.append(f"{par} potentialFoam -parallel -writephi 2>&1 | tail -20")
-        lines.append(f"{par} simpleFoam -parallel 2>&1 | tail -60")
+        lines.append(f"{par} {app} -parallel 2>&1 | tail -60")
         lines.append("reconstructPar -latestTime 2>&1 | tail -10")
     else:
-        if spec.solver.potential_flow_init:
+        if init:
             lines.append("potentialFoam -writephi 2>&1 | tail -20")
-        lines.append("simpleFoam 2>&1 | tail -60")
+        lines.append(f"{app} 2>&1 | tail -60")
     return "\n".join(lines) + "\n"
 
 

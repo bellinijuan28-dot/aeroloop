@@ -33,6 +33,7 @@ def main() -> int:
     parser.add_argument("--level", required=True, choices=[lv.name for lv in DEFAULT_LEVELS])
     parser.add_argument("--iterations", type=int, default=2000)
     parser.add_argument("--procs", type=int, default=4)
+    parser.add_argument("--regime", choices=["steady", "transient"], default="steady")
     parser.add_argument("--runs-dir", default=str(REPO / "runs" / "ahmed"))
     args = parser.parse_args()
 
@@ -46,6 +47,7 @@ def main() -> int:
         stl_dir=runs_dir / "stl",
         n_processors=args.procs,
         end_iteration=args.iterations,
+        regime=args.regime,
     )
     case_dir = runs_dir / spec.name
 
@@ -60,12 +62,22 @@ def main() -> int:
     )
 
     stats, effective, steps = run_case(case_dir, spec, ContainerRuntime())
-    result = forces.assess(case_dir, symmetry_factor=spec.forces.symmetry_factor)
+    if spec.transient is not None:
+        result = forces.assess_transient(
+            case_dir,
+            averaging_start_s=spec.transient.averaging_start_s,
+            body_length_m=geom.length_m,
+            u_inf_m_s=spec.flow.u_inf_m_s,
+            symmetry_factor=spec.forces.symmetry_factor,
+        )
+    else:
+        result = forces.assess(case_dir, symmetry_factor=spec.forces.symmetry_factor)
 
     payload = {
         "case": spec.name,
         "slant_angle_deg": args.slant,
         "level": level.name,
+        "regime": args.regime,
         "base_cell_m": level.base_cell_m,
         "n_cells": stats.n_cells,
         "max_non_ortho": stats.max_non_ortho,

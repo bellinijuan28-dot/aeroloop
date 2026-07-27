@@ -110,3 +110,84 @@ def test_require_converged_raises(tmp_path: Path) -> None:
 def test_missing_output_raises(tmp_path: Path) -> None:
     with pytest.raises(SolverError, match="did not run"):
         forces.read_coefficients(tmp_path)
+
+
+# --------------------------------------------------------------------- URANS
+
+
+def _write_transient(case_dir: Path, times: np.ndarray, cd: np.ndarray) -> None:
+    out = case_dir / "postProcessing" / "forceCoeffs" / "0"
+    out.mkdir(parents=True, exist_ok=True)
+    lines = ["# Force coefficients", "# Time\tCd\tCl"]
+    for t, drag in zip(times, cd, strict=True):
+        lines.append(f"{t:.8e}\t{drag:.8e}\t{0.1:.8e}")
+    (out / "coefficient.dat").write_text("\n".join(lines) + "\n")
+
+
+_L = 1.044
+_U = 40.0
+
+
+def test_transient_average_uses_only_the_window(tmp_path: Path) -> None:
+    times = np.linspace(0.0, 0.8, 4000)
+    # Startup transient at 1.0, settled physics at 0.15.
+    cd = np.where(times < 0.3, 1.0, 0.15)
+    _write_transient(tmp_path, times, cd)
+
+    result = forces.assess_transient(
+        tmp_path, averaging_start_s=0.3, body_length_m=_L, u_inf_m_s=_U,
+        symmetry_factor=2.0,
+    )
+    assert result.converged, result.reason
+    # The 1.0 startup values must not contaminate the mean.
+    assert result.cd == pytest.approx(0.30, abs=1e-6)
+
+
+def test_physical_oscillation_is_not_a_failure(tmp_path: Path) -> None:
+    """A shedding wake makes Cd oscillate; that is the physics, not an error."""
+    times = np.linspace(0.0, 0.8, 4000)
+    cd = 0.15 + 0.03 * np.sin(times * 2 * np.pi * 200.0)
+    _write_transient(tmp_path, times, cd)
+
+    result = forces.assess_transient(
+        tmp_path, averaging_start_s=0.3, body_length_m=_L, u_inf_m_s=_U,
+    )
+    assert result.converged, result.reason
+    assert result.cd == pytest.approx(0.15, abs=2e-3)
+    # The fluctuation is reported, not judged.
+    assert result.cd_std > 0.01
+
+
+def test_drifting_time_average_is_rejected(tmp_path: Path) -> None:
+    times = np.linspace(0.0, 0.8, 4000)
+    cd = 0.15 + 0.5 * times  # mean still climbing through the window
+    _write_transient(tmp_path, times, cd)
+
+    result = forces.assess_transient(
+        tmp_path, averaging_start_s=0.3, body_length_m=_L, u_inf_m_s=_U,
+    )
+    assert not result.converged
+    assert "has not settled" in result.reason
+
+
+def test_too_few_convective_times_is_rejected(tmp_path: Path) -> None:
+    # Window of 0.02 s is under one convective time (L/U = 26.1 ms).
+    times = np.linspace(0.0, 0.32, 4000)
+    _write_transient(tmp_path, times, np.full(4000, 0.15))
+
+    result = forces.assess_transient(
+        tmp_path, averaging_start_s=0.3, body_length_m=_L, u_inf_m_s=_U,
+    )
+    assert not result.converged
+    assert "convective times" in result.reason
+
+
+def test_averaging_start_after_the_run_end_is_rejected(tmp_path: Path) -> None:
+    times = np.linspace(0.0, 0.2, 500)
+    _write_transient(tmp_path, times, np.full(500, 0.15))
+
+    result = forces.assess_transient(
+        tmp_path, averaging_start_s=0.3, body_length_m=_L, u_inf_m_s=_U,
+    )
+    assert not result.converged
+    assert "no samples after" in result.reason

@@ -206,6 +206,63 @@ class SolverSpec:
 
 
 @dataclass(frozen=True)
+class TransientSpec:
+    """pimpleFoam (URANS) run controls.
+
+    Used where a steady solver cannot represent the flow. The Ahmed body above
+    its critical slant angle is exactly that case: the wake sheds, the steady
+    solver never reaches a steady state, and the drag coefficient it reports is
+    wherever the iteration happened to stop. URANS integrates in time and the
+    reported coefficient is a time average over a window that excludes the
+    startup transient.
+
+    Attributes:
+        end_time_s: Physical end time, seconds.
+        averaging_start_s: Time after which samples enter the average. Anything
+            before this is startup transient and is discarded outright.
+        initial_delta_t_s: Starting timestep; adjusted at runtime to hold
+            ``max_courant``.
+        max_courant: Target maximum Courant number. PIMPLE with outer
+            correctors is stable above 1, unlike a purely explicit scheme.
+        n_outer_correctors: PIMPLE outer iterations per timestep. 1 degenerates
+            to PISO and needs a much smaller timestep.
+    """
+
+    end_time_s: float = 1.0
+    averaging_start_s: float = 0.3
+    initial_delta_t_s: float = 1.0e-4
+    max_courant: float = 5.0
+    write_interval_s: float = 0.25
+    n_outer_correctors: int = 2
+    n_correctors: int = 1
+    n_non_orthogonal_correctors: int = 1
+    n_processors: int = 4
+    potential_flow_init: bool = True
+    relaxation: dict[str, float] = field(
+        default_factory=lambda: {
+            "p": 0.3,
+            "U": 0.7,
+            "k": 0.7,
+            "omega": 0.7,
+        }
+    )
+
+    def __post_init__(self) -> None:
+        if self.averaging_start_s >= self.end_time_s:
+            raise ConfigError(
+                f"averaging_start_s ({self.averaging_start_s}) must be before "
+                f"end_time_s ({self.end_time_s}); otherwise no samples are averaged"
+            )
+        if self.n_outer_correctors < 1:
+            raise ConfigError("n_outer_correctors must be >= 1")
+
+    def flow_throughs(self, body_length_m: float, u_inf_m_s: float) -> float:
+        """Number of body-length convective times inside the averaging window."""
+        convective = body_length_m / u_inf_m_s
+        return (self.end_time_s - self.averaging_start_s) / convective
+
+
+@dataclass(frozen=True)
 class ForceCoeffSpec:
     """forceCoeffs functionObject settings.
 
@@ -239,8 +296,25 @@ class CaseSpec:
     forces: ForceCoeffSpec
     domain: Domain = field(default_factory=Domain)
     solver: SolverSpec = field(default_factory=SolverSpec)
+    #: When set, the case runs pimpleFoam (URANS) instead of simpleFoam, and
+    #: ``solver`` is used only for its processor count and potential-flow flag.
+    transient: TransientSpec | None = None
     ground: GroundType = "stationary"
     yaw_deg: float = 0.0
+
+    @property
+    def is_transient(self) -> bool:
+        return self.transient is not None
+
+    @property
+    def application(self) -> str:
+        return "pimpleFoam" if self.is_transient else "simpleFoam"
+
+    @property
+    def n_processors(self) -> int:
+        return (
+            self.transient.n_processors if self.transient else self.solver.n_processors
+        )
 
     def __post_init__(self) -> None:
         if self.yaw_deg != 0.0 and self.domain.half_model:
@@ -740,11 +814,23 @@ def write_system(case_dir: Path, spec: CaseSpec) -> None:
     s = spec.solver
     fc = spec.forces
 
-    _write(
-        case_dir / "system" / "controlDict",
-        "dictionary",
-        "controlDict",
-        f"""\
+    if spec.transient is not None:
+        t = spec.transient
+        time_controls = f"""\
+application     pimpleFoam;
+startFrom       startTime;
+startTime       0;
+stopAt          endTime;
+endTime         {t.end_time_s:.9g};
+deltaT          {t.initial_delta_t_s:.9g};
+writeControl    adjustableRunTime;
+writeInterval   {t.write_interval_s:.9g};
+adjustTimeStep  yes;
+maxCo           {t.max_courant:.9g};
+maxDeltaT       {t.write_interval_s / 10.0:.9g};
+purgeWrite      2;"""
+    else:
+        time_controls = f"""\
 application     simpleFoam;
 startFrom       startTime;
 startTime       0;
@@ -753,7 +839,14 @@ endTime         {s.end_iteration};
 deltaT          1;
 writeControl    timeStep;
 writeInterval   {s.write_interval};
-purgeWrite      2;
+purgeWrite      2;"""
+
+    _write(
+        case_dir / "system" / "controlDict",
+        "dictionary",
+        "controlDict",
+        f"""\
+{time_controls}
 writeFormat     binary;
 writePrecision  8;
 writeCompression off;
@@ -804,22 +897,32 @@ functions
 """,
     )
 
-    _write(
-        case_dir / "system" / "fvSchemes",
-        "dictionary",
-        "fvSchemes",
-        """\
+    if spec.transient is not None:
+        # Second-order implicit in time. Convection is unbounded linearUpwindV
+        # rather than the "bounded" variant, which exists to compensate for the
+        # missing time term in a steady run and is wrong once ddt is present.
+        ddt_block = """\
+ddtSchemes
+{
+    default         backward;
+}"""
+        div_block = """\
+divSchemes
+{
+    default         none;
+    div(phi,U)      Gauss linearUpwindV grad(U);
+    turbulence      Gauss limitedLinear 1;
+    div(phi,k)      $turbulence;
+    div(phi,omega)  $turbulence;
+    div((nuEff*dev2(T(grad(U))))) Gauss linear;
+}"""
+    else:
+        ddt_block = """\
 ddtSchemes
 {
     default         steadyState;
-}
-
-gradSchemes
-{
-    default         Gauss linear;
-    grad(U)         cellLimited Gauss linear 1;
-}
-
+}"""
+        div_block = """\
 divSchemes
 {
     default         none;
@@ -828,64 +931,134 @@ divSchemes
     div(phi,k)      $turbulence;
     div(phi,omega)  $turbulence;
     div((nuEff*dev2(T(grad(U))))) Gauss linear;
-}
+}"""
+
+    _write(
+        case_dir / "system" / "fvSchemes",
+        "dictionary",
+        "fvSchemes",
+        f"""\
+{ddt_block}
+
+gradSchemes
+{{
+    default         Gauss linear;
+    grad(U)         cellLimited Gauss linear 1;
+}}
+
+{div_block}
 
 laplacianSchemes
-{
+{{
     default         Gauss linear corrected;
-}
+}}
 
 interpolationSchemes
-{
+{{
     default         linear;
-}
+}}
 
 snGradSchemes
-{
+{{
     default         corrected;
-}
+}}
 
 wallDist
-{
+{{
     method          meshWave;
-}
+}}
 """,
     )
 
-    relax = "\n".join(f"        {k}    {v};" for k, v in s.relaxation.items())
-    resid = "\n".join(f"        {k}    {v:g};" for k, v in s.residual_control.items())
-
-    _write(
-        case_dir / "system" / "fvSolution",
-        "dictionary",
-        "fvSolution",
-        f"""\
-solvers
-{{
+    if spec.transient is not None:
+        t = spec.transient
+        relax = "\n".join(f"        {k}    {v};" for k, v in t.relaxation.items())
+        # PIMPLE needs "*Final" entries: the last outer corrector of each
+        # timestep is solved to a tight tolerance, the earlier ones are not.
+        solvers_block = """\
     p
-    {{
+    {
         solver          GAMG;
         tolerance       1e-7;
         relTol          0.01;
         smoother        GaussSeidel;
-    }}
+    }
+
+    pFinal
+    {
+        $p;
+        relTol          0;
+    }
 
     Phi
-    {{
+    {
         $p;
         relTol          0.01;
-    }}
+    }
 
     "(U|k|omega)"
-    {{
+    {
         solver          smoothSolver;
         smoother        symGaussSeidel;
         tolerance       1e-8;
         relTol          0.1;
         nSweeps         1;
-    }}
-}}
+    }
 
+    "(U|k|omega)Final"
+    {
+        $U;
+        relTol          0;
+    }"""
+        algorithm_block = f"""\
+PIMPLE
+{{
+    nOuterCorrectors            {t.n_outer_correctors};
+    nCorrectors                 {t.n_correctors};
+    nNonOrthogonalCorrectors    {t.n_non_orthogonal_correctors};
+    // Courant numbers above 1 are only stable because the outer correctors
+    // re-solve the momentum-pressure coupling within each timestep.
+    turbOnFinalIterOnly         no;
+}}"""
+        relax_block = f"""\
+relaxationFactors
+{{
+    fields
+    {{
+        p       {t.relaxation.get('p', 0.3)};
+    }}
+    equations
+    {{
+{relax}
+    }}
+}}"""
+    else:
+        relax = "\n".join(f"        {k}    {v};" for k, v in s.relaxation.items())
+        resid = "\n".join(f"        {k}    {v:g};" for k, v in s.residual_control.items())
+        solvers_block = """\
+    p
+    {
+        solver          GAMG;
+        tolerance       1e-7;
+        relTol          0.01;
+        smoother        GaussSeidel;
+    }
+
+    Phi
+    {
+        $p;
+        relTol          0.01;
+    }
+
+    "(U|k|omega)"
+    {
+        solver          smoothSolver;
+        smoother        symGaussSeidel;
+        tolerance       1e-8;
+        relTol          0.1;
+        nSweeps         1;
+    }"""
+        algorithm_block = f"""\
 SIMPLE
 {{
     nNonOrthogonalCorrectors {s.n_non_orthogonal_correctors};
@@ -895,13 +1068,8 @@ SIMPLE
     {{
 {resid}
     }}
-}}
-
-potentialFlow
-{{
-    nNonOrthogonalCorrectors 10;
-}}
-
+}}"""
+        relax_block = f"""\
 relaxationFactors
 {{
     fields
@@ -912,7 +1080,26 @@ relaxationFactors
     {{
 {relax}
     }}
+}}"""
+
+    _write(
+        case_dir / "system" / "fvSolution",
+        "dictionary",
+        "fvSolution",
+        f"""\
+solvers
+{{
+{solvers_block}
 }}
+
+{algorithm_block}
+
+potentialFlow
+{{
+    nNonOrthogonalCorrectors 10;
+}}
+
+{relax_block}
 
 cache
 {{
@@ -925,8 +1112,8 @@ cache
         case_dir / "system" / "decomposeParDict",
         "dictionary",
         "decomposeParDict",
-        f"numberOfSubdomains {s.n_processors};\n\nmethod          hierarchical;\n\n"
-        f"coeffs\n{{\n    n   ({s.n_processors} 1 1);\n}}\n",
+        f"numberOfSubdomains {spec.n_processors};\n\nmethod          hierarchical;\n\n"
+        f"coeffs\n{{\n    n   ({spec.n_processors} 1 1);\n}}\n",
     )
 
     _write(
