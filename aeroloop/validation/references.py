@@ -27,12 +27,12 @@ two published experiments differ by ~5% from each other.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from enum import Enum
+from enum import StrEnum
 
 from aeroloop.errors import ReferenceDataError
 
 
-class ReferenceStatus(str, Enum):
+class ReferenceStatus(StrEnum):
     PRIMARY = "PRIMARY"
     SECONDARY = "SECONDARY"
     UNVERIFIED = "UNVERIFIED"

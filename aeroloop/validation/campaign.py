@@ -20,10 +20,10 @@ from __future__ import annotations
 
 import json
 import math
+from collections.abc import Sequence
 from dataclasses import dataclass, field
-from enum import Enum
+from enum import StrEnum
 from pathlib import Path
-from typing import Sequence
 
 from aeroloop.cfd import forces
 from aeroloop.cfd.case import CaseSpec, background_grid
@@ -32,7 +32,7 @@ from aeroloop.errors import ReferenceDataError
 from aeroloop.geom.ahmed import AhmedGeometry
 from aeroloop.logging_setup import get_logger
 from aeroloop.provenance.db import ProvenanceDB
-from aeroloop.provenance.gate import code_version, config_hash
+from aeroloop.provenance.gate import config_hash
 from aeroloop.validation import references
 from aeroloop.validation.ahmed_case import (
     DEFAULT_LEVELS,
@@ -45,12 +45,12 @@ from aeroloop.validation.drivaerml import (
     REFERENCE_METHOD_NOTE,
     DrivAerMLRun,
 )
-from aeroloop.validation.gci import Grid, GciResult, grid_convergence
+from aeroloop.validation.gci import GciResult, Grid, grid_convergence
 
 log = get_logger(__name__)
 
 
-class CaseState(str, Enum):
+class CaseState(StrEnum):
     SCORED = "SCORED"
     NOT_RUN = "NOT_RUN"
     UNCONVERGED = "UNCONVERGED"
@@ -97,7 +97,7 @@ class CaseOutcome:
     notes: list[str] = field(default_factory=list)
 
     def as_dict(self) -> dict[str, object]:
-        data = {k: v for k, v in self.__dict__.items()}
+        data = dict(self.__dict__)
         data["state"] = self.state.value
         return data
 
@@ -353,7 +353,7 @@ def spearman(a: Sequence[float], b: Sequence[float]) -> float:
     n = len(ra)
     mean_a = sum(ra) / n
     mean_b = sum(rb) / n
-    num = sum((x - mean_a) * (y - mean_b) for x, y in zip(ra, rb))
+    num = sum((x - mean_a) * (y - mean_b) for x, y in zip(ra, rb, strict=True))
     den = math.sqrt(
         sum((x - mean_a) ** 2 for x in ra) * sum((y - mean_b) ** 2 for y in rb)
     )

@@ -11,12 +11,12 @@ of physics.
 from __future__ import annotations
 
 import re
-import shlex
 import subprocess
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Callable, TypeVar
+from typing import TypeVar
 
 from aeroloop.cfd.case import CaseSpec, MeshSpec, background_grid, write_case
 from aeroloop.errors import MeshError, SolverError
@@ -208,12 +208,11 @@ def parse_check_mesh(log_path: Path) -> MeshStats:
 
 def _mesh_script(spec: CaseSpec) -> str:
     n = spec.solver.n_processors
-    stl = spec.stl_path.name
     par = f"mpirun --allow-run-as-root -np {n}" if n > 1 else ""
     snappy = (
         f"{par} snappyHexMesh -overwrite -parallel" if n > 1 else "snappyHexMesh -overwrite"
     )
-    decomp = f"decomposePar -force && " if n > 1 else ""
+    decomp = "decomposePar -force && " if n > 1 else ""
     recon = " && reconstructParMesh -constant -mergeTol 1e-6" if n > 1 else ""
     return (
         "set -o pipefail\n"

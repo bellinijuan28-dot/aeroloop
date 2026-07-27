@@ -15,8 +15,8 @@ def _write_coefficients(case_dir: Path, cd: np.ndarray, cl: np.ndarray) -> None:
     out = case_dir / "postProcessing" / "forceCoeffs" / "0"
     out.mkdir(parents=True, exist_ok=True)
     lines = ["# Force coefficients", "# Time\tCd\tCl"]
-    for i, (d, l) in enumerate(zip(cd, cl), start=1):
-        lines.append(f"{i}\t{d:.8e}\t{l:.8e}")
+    for i, (drag, lift) in enumerate(zip(cd, cl, strict=True), start=1):
+        lines.append(f"{i}\t{drag:.8e}\t{lift:.8e}")
     (out / "coefficient.dat").write_text("\n".join(lines) + "\n")
 
 

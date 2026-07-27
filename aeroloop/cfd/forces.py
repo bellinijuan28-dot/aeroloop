@@ -11,7 +11,6 @@ assigned a Cd at all.
 from __future__ import annotations
 
 import math
-import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -345,7 +344,7 @@ def assess(
         "convergence assessed",
         extra={
             "case_dir": str(case_dir),
-            **{k: v for k, v in result.as_dict().items()},
+            **result.as_dict(),
         },
     )
     return result

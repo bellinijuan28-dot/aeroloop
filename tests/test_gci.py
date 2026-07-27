@@ -14,11 +14,11 @@ from aeroloop.validation.gci import ConvergenceKind, Grid, grid_convergence
 # phi_ext21 = 6.1685, e_a21 = 1.5%, e_ext21 = 1.7%, GCI_fine = 2.2%.
 # Cell counts are chosen so that (V/N)^(1/3) reproduces those ratios exactly.
 _V = 1.0
-_CELIK = dict(
-    fine=Grid("fine", n_cells=3_375_000, domain_volume_m3=_V, value=6.063),
-    medium=Grid("medium", n_cells=1_000_000, domain_volume_m3=_V, value=5.972),
-    coarse=Grid("coarse", n_cells=421_875, domain_volume_m3=_V, value=5.863),
-)
+_CELIK = {
+    "fine": Grid("fine", n_cells=3_375_000, domain_volume_m3=_V, value=6.063),
+    "medium": Grid("medium", n_cells=1_000_000, domain_volume_m3=_V, value=5.972),
+    "coarse": Grid("coarse", n_cells=421_875, domain_volume_m3=_V, value=5.863),
+}
 
 
 def test_matches_published_worked_example() -> None:
@@ -35,9 +35,9 @@ def test_matches_published_worked_example() -> None:
 
 
 def test_grids_must_be_ordered_finest_first() -> None:
-    swapped = dict(
-        fine=_CELIK["coarse"], medium=_CELIK["medium"], coarse=_CELIK["fine"]
-    )
+    swapped = {
+        "fine": _CELIK["coarse"], "medium": _CELIK["medium"], "coarse": _CELIK["fine"]
+    }
     with pytest.raises(ConfigError, match="finest to coarsest"):
         grid_convergence(**swapped)
 
@@ -87,4 +87,4 @@ def test_low_refinement_ratio_is_noted() -> None:
 
 def test_zero_cells_is_rejected() -> None:
     with pytest.raises(ConfigError, match="cells"):
-        Grid("bad", 0, _V, 1.0).h
+        _ = Grid("bad", 0, _V, 1.0).h

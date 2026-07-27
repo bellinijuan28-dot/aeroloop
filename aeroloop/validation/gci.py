@@ -18,13 +18,12 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from enum import Enum
-from typing import Literal
+from enum import StrEnum
 
 from aeroloop.errors import ConfigError
 
 
-class ConvergenceKind(str, Enum):
+class ConvergenceKind(StrEnum):
     """Classification from the convergence ratio ``R = eps21 / eps32``."""
 
     MONOTONIC = "monotonic"
@@ -73,7 +72,7 @@ class GciResult:
     extrap_error_percent: float
     r21: float
     r32: float
-    ratio_R: float
+    ratio_r: float
     h: tuple[float, float, float]
     values: tuple[float, float, float]
     asymptotic_ratio: float
@@ -100,7 +99,7 @@ class GciResult:
             "extrap_error_percent": self.extrap_error_percent,
             "r21": self.r21,
             "r32": self.r32,
-            "ratio_R": self.ratio_R,
+            "ratio_r": self.ratio_r,
             "asymptotic_ratio": self.asymptotic_ratio,
             "in_asymptotic_range": self.in_asymptotic_range,
             "reliable": self.reliable,
@@ -200,22 +199,22 @@ def grid_convergence(
             extrap_error_percent=float("nan"),
             r21=r21,
             r32=r32,
-            ratio_R=float("nan"),
+            ratio_r=float("nan"),
             h=(h1, h2, h3),
             values=(f1, f2, f3),
             asymptotic_ratio=float("nan"),
             notes=(*notes, "two grids gave identical values; order is undefined"),
         )
 
-    ratio_R = eps21 / eps32
-    if ratio_R < 0.0:
+    ratio_r = eps21 / eps32
+    if ratio_r < 0.0:
         kind = ConvergenceKind.OSCILLATORY
         notes.append(
             "oscillatory convergence: the solution does not approach the "
             "extrapolated value monotonically, so the GCI understates the "
             "true discretisation uncertainty"
         )
-    elif ratio_R > 1.0:
+    elif ratio_r > 1.0:
         kind = ConvergenceKind.DIVERGENT
         notes.append(
             "divergent refinement: refining the grid moved the answer further, "
@@ -266,7 +265,7 @@ def grid_convergence(
         extrap_error_percent=100.0 * e_ext21,
         r21=r21,
         r32=r32,
-        ratio_R=ratio_R,
+        ratio_r=ratio_r,
         h=(h1, h2, h3),
         values=(f1, f2, f3),
         asymptotic_ratio=asymptotic,

@@ -23,9 +23,9 @@ import csv
 import re
 import urllib.error
 import urllib.request
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterable
 
 from aeroloop.errors import ReferenceDataError
 from aeroloop.logging_setup import get_logger
@@ -95,7 +95,7 @@ def _parse_single_row_csv(text: str, source: str) -> dict[str, float]:
             f"{source}: header has {len(header)} fields but the row has {len(values)}"
         )
     out: dict[str, float] = {}
-    for key, raw in zip(header, values):
+    for key, raw in zip(header, values, strict=True):
         try:
             out[key.strip()] = float(raw)
         except ValueError:

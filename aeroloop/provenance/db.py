@@ -18,10 +18,11 @@ from __future__ import annotations
 import json
 import sqlite3
 import time
+from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Iterator, Literal
+from typing import Any, Literal
 
 from aeroloop.errors import ProvenanceError
 from aeroloop.logging_setup import get_logger
@@ -173,7 +174,7 @@ class ProvenanceDB:
     def close(self) -> None:
         self._conn.close()
 
-    def __enter__(self) -> "ProvenanceDB":
+    def __enter__(self) -> ProvenanceDB:
         return self
 
     def __exit__(self, *exc: object) -> None:

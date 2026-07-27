@@ -12,6 +12,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from aeroloop.cfd.runner import DEFAULT_IMAGE
 from aeroloop.errors import GateError, ReferenceDataError
 from aeroloop.logging_setup import configure, get_logger
 from aeroloop.provenance.db import ProvenanceDB
@@ -19,7 +20,6 @@ from aeroloop.provenance.gate import code_version, require_passing_gate
 from aeroloop.validation import campaign, report
 from aeroloop.validation.ahmed_case import DEFAULT_LEVELS
 from aeroloop.validation.drivaerml import fetch_runs
-from aeroloop.cfd.runner import DEFAULT_IMAGE
 
 log = get_logger("aeroloop.validation.cli")
 

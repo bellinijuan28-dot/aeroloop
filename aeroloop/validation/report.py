@@ -138,7 +138,7 @@ def _plot_grid_convergence(key: str, result: GciResult) -> str:
             lw=1.3,
             label=f"Richardson h→0: {result.extrapolated_value:.4f}",
         )
-    for x, y, name in zip(h, values, ("fine", "medium", "coarse")):
+    for x, y, name in zip(h, values, ("fine", "medium", "coarse"), strict=True):
         ax.annotate(f" {name}", (x, y), fontsize=8, color="#5b6672",
                     va="center", ha="left")
     ax.set_xlabel("representative cell size h  [m]")
@@ -277,7 +277,7 @@ def _gci_section(gci: dict[str, GciResult]) -> str:
 
 def render(outcome: GateOutcome, generated_at: dt.datetime | None = None) -> str:
     """Render the validation report to an HTML string."""
-    stamp = (generated_at or dt.datetime.now(dt.timezone.utc)).strftime(
+    stamp = (generated_at or dt.datetime.now(dt.UTC)).strftime(
         "%Y-%m-%d %H:%M UTC"
     )
     verdict_class = "pass" if outcome.passed else "fail"
