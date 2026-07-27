@@ -1,0 +1,20 @@
+# Air at 20 degrees Celsius, 1 atm.
+# Every constant carries its unit in the key name. Nothing downstream is
+# permitted to hard-code a fluid property.
+
+name: air_20C_1atm
+
+# Kinematic viscosity. nu = mu / rho = 1.813e-5 / 1.205.
+nu_m2_s: 1.5e-05
+
+# Density. Only used for reporting and for converting the solver's kinematic
+# pressure (m^2/s^2) into Pa; force coefficients are computed with rhoInf = 1
+# because simpleFoam solves for kinematic pressure.
+rho_kg_m3: 1.205
+
+# Dynamic viscosity, for reference and cross-checks.
+mu_pa_s: 1.813e-05
+
+# Speed of sound. At 40 m/s the Mach number is 0.117, comfortably inside the
+# incompressible regime (M < 0.3), which is what justifies simpleFoam.
+speed_of_sound_m_s: 343.2

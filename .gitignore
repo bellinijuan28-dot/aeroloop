@@ -1,0 +1,22 @@
+# Run artefacts: regenerable from code + config, and large.
+runs/
+reports/
+provenance.sqlite
+provenance.sqlite-*
+
+# Cached reference data (re-downloadable). The small DrivAerML reference CSVs
+# are kept, since the gate depends on their exact values.
+data/**/*.stl
+data/**/*.vtp
+data/**/*.vtu
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
