@@ -1,0 +1,36 @@
+# Phase-0 validation gate acceptance criteria.
+#
+# These thresholds decide whether any optimization is permitted to run. Changing
+# them changes what "validated" means, so they live in version control and their
+# hash is recorded with every gate result.
+
+# Maximum permitted |Cd error| against reference data, in percent.
+#
+# NOTE: independent published measurements of the same nominal Ahmed
+# configuration differ by an amount comparable to this tolerance. A tolerance
+# this tight is only meaningful when the specific reference experiment is named,
+# which is why every reference value carries its source and status.
+max_cd_error_percent: 5.0
+
+# Wall-function validity band for y+. Reported for every case; a case whose mean
+# y+ falls outside the band is flagged in the report.
+yplus_band_min: 30.0
+yplus_band_max: 300.0
+
+# Ahmed slant angles that must be present and scored.
+required_ahmed_angles: [25.0, 35.0]
+
+# Number of DrivAerML runs that must be reproduced with this pipeline.
+required_drivaerml_runs: 5
+drivaerml_run_ids: [1, 2, 3, 4, 5]
+
+# Maximum Grid Convergence Index on the finest grid, in percent. Above this the
+# discretisation error is too large for the comparison against experiment to
+# mean anything.
+max_gci_percent: 3.0
+
+# Reference values this build could not verify from an accessible primary
+# source. Supply them here to enable scoring of the corresponding case; each
+# entry must name its source. Values are Cd.
+reference_overrides: {}
+#   35.0: <value>   # source: Lienhart & Becker (2003) / Meile et al. (2011)

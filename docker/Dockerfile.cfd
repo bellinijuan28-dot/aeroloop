@@ -1,0 +1,27 @@
+# CFD image: OpenFOAM + aeroloop Phase-0 tooling.
+#
+# Pinned to a specific OpenFOAM tag. The validation gate records the solver
+# version it ran against, and a gate result is only transferable to runs using
+# the same solver build.
+FROM opencfd/openfoam-default:2406
+
+USER root
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        python3 python3-pip python3-venv git \
+    && rm -rf /var/lib/apt/lists/*
+
+ENV VIRTUAL_ENV=/opt/aeroloop-venv
+RUN python3 -m venv $VIRTUAL_ENV
+ENV PATH="$VIRTUAL_ENV/bin:$PATH"
+
+COPY pyproject.toml /src/pyproject.toml
+COPY aeroloop /src/aeroloop
+RUN pip install --no-cache-dir /src
+
+# Source the OpenFOAM environment for every shell, including non-login ones,
+# and do not let the login profile move the working directory.
+ENV FOAM_ETC=/usr/lib/openfoam/openfoam2406/etc
+RUN printf '. %s/bashrc\n' "$FOAM_ETC" > /etc/profile.d/openfoam.sh
+
+WORKDIR /case
