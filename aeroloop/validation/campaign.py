@@ -241,14 +241,25 @@ def evaluate_ahmed(
             volume = (hi[0] - lo[0]) * (hi[1] - lo[1]) * (hi[2] - lo[2])
             per_angle.append((level.name, outcome, volume))
 
-        usable = [
+        # Only converged solutions may enter the study. Take the three finest
+        # of them: a Richardson extrapolation built on an unconverged grid
+        # measures iterative error, not discretisation error.
+        converged = [
             (name, o, vol)
             for name, o, vol in per_angle
             if o.cd is not None and o.n_cells
         ]
+        usable = sorted(converged, key=lambda t: -(t[1].n_cells or 0))[:3]
+        skipped = [name for name, o, _ in per_angle if (name, o) not in
+                   [(n, oo) for n, oo, _ in usable]]
         if len(usable) == 3:
-            # levels are ordered coarse -> fine; Grid wants finest first
-            ordered = sorted(usable, key=lambda t: -t[1].n_cells)  # type: ignore[operator]
+            ordered = usable  # already finest-first
+            if skipped:
+                log.info(
+                    "grid convergence uses a subset",
+                    extra={"angle": angle, "used": [n for n, _, _ in usable],
+                           "excluded": skipped},
+                )
             grids = [
                 Grid(
                     name=name,
@@ -387,6 +398,38 @@ def decide(
                 f"Ahmed {angle:g} deg ({finest.level}): Cd error "
                 f"{finest.error_percent:+.2f}% exceeds "
                 f"+/-{criteria.max_cd_error_percent:g}%"
+            )
+
+    # Directional trend. The Ahmed body has a drag crisis just above 30 degrees:
+    # experimentally Cd rises to a peak near 30 deg and then falls sharply, so
+    # Cd(35 deg) must come out clearly below Cd(25 deg). Reproducing the trend is
+    # a stronger test of the turbulence model than matching either value alone,
+    # because it requires predicting the switch from a reattached slant flow to
+    # a fully separated one.
+    finest_by_angle: dict[float, CaseOutcome] = {}
+    for outcome in ahmed:
+        if outcome.cd is None or outcome.slant_angle_deg is None:
+            continue
+        angle = outcome.slant_angle_deg
+        best = finest_by_angle.get(angle)
+        if best is None or (outcome.n_cells or 0) > (best.n_cells or 0):
+            finest_by_angle[angle] = outcome
+
+    if 25.0 in finest_by_angle and 35.0 in finest_by_angle:
+        cd25 = finest_by_angle[25.0].cd
+        cd35 = finest_by_angle[35.0].cd
+        assert cd25 is not None and cd35 is not None
+        if cd35 >= cd25:
+            blocking.append(
+                f"directional trend wrong: Cd(35 deg) = {cd35:.4f} is not below "
+                f"Cd(25 deg) = {cd25:.4f}. Experiment shows a sharp drop across "
+                "the drag crisis above 30 degrees; the setup does not reproduce "
+                "the separation change that causes it"
+            )
+        else:
+            caveats.append(
+                f"directional trend correct: Cd falls from {cd25:.4f} at 25 deg "
+                f"to {cd35:.4f} at 35 deg"
             )
 
     for key, result in gci.items():

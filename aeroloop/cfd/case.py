@@ -170,8 +170,16 @@ class SolverSpec:
     #: Use SIMPLEC (``consistent yes``), which tolerates far less pressure
     #: under-relaxation and converges deeper on external-aerodynamics cases.
     consistent: bool = True
+    #: SIMPLE residualControl, i.e. when OpenFOAM stops early.
+    #:
+    #: Deliberately tighter than the convergence criteria applied afterwards.
+    #: At 1e-5 a run could satisfy residualControl and stop while its drag
+    #: coefficient was still drifting ~1% per window -- the solver declaring
+    #: victory on residuals alone, which is exactly what this project refuses to
+    #: do. Stopping is governed by residuals, but acceptance is governed by the
+    #: forces, so the stopping rule must be the stricter of the two.
     residual_control: dict[str, float] = field(
-        default_factory=lambda: {"p": 1e-5, "U": 1e-5, "k": 1e-5, "omega": 1e-5}
+        default_factory=lambda: {"p": 1e-6, "U": 1e-6, "k": 1e-6, "omega": 1e-6}
     )
     #: Under-relaxation factors. Defaults are tuned for SIMPLEC
     #: (``consistent = True``), which needs little or no pressure relaxation.

@@ -46,7 +46,14 @@ class AhmedMeshLevel:
 
 #: Systematic refinement with a constant ratio r = sqrt(2) ~ 1.414 between
 #: successive grids, which is above the r >= 1.3 recommended by ASME V&V 20.
+#:
+#: Four levels are defined rather than three. The grid-convergence study uses
+#: the three finest grids that actually reached a converged steady state; on
+#: this geometry the finest grid resolves enough wake unsteadiness that the
+#: steady solver stops converging, and a study built on a non-converged solution
+#: would be measuring iterative error, not discretisation error.
 DEFAULT_LEVELS: tuple[AhmedMeshLevel, ...] = (
+    AhmedMeshLevel("vcoarse", 0.226),
     AhmedMeshLevel("coarse", 0.160),
     AhmedMeshLevel("medium", 0.113),
     AhmedMeshLevel("fine", 0.080),
