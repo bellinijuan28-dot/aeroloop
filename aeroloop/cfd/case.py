@@ -71,7 +71,7 @@ class FlowConditions:
     def omega_1_s(self) -> float:
         """Freestream specific dissipation rate, 1/s."""
         c_mu = 0.09
-        return math.sqrt(self.k_m2_s2) / (c_mu**0.25 * self.turbulence_length_scale_m)
+        return float(math.sqrt(self.k_m2_s2) / (c_mu**0.25 * self.turbulence_length_scale_m))
 
     def reynolds(self, length_m: float) -> float:
         return self.u_inf_m_s * length_m / self.nu_m2_s
@@ -348,7 +348,7 @@ mergePatchPairs ();
             "background_total": counts[0] * counts[1] * counts[2],
         },
     )
-    return counts  # type: ignore[return-value]
+    return counts
 
 
 def write_snappy(case_dir: Path, spec: CaseSpec) -> None:

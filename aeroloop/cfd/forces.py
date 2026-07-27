@@ -61,6 +61,13 @@ class ForceResult:
     max_final_residual: float
     converged: bool
     reason: str
+    #: True when Cd is stationary over the averaging window, regardless of what
+    #: the residuals did. A run can be force-stationary while its residuals sit
+    #: on a plateau -- typical when a steady solver is applied to a genuinely
+    #: unsteady wake. That is reported distinctly, and it is still not
+    #: ``converged``: a steady solver that cannot reach a steady state has not
+    #: solved the problem it was asked to solve.
+    forces_stationary: bool = False
 
     def as_dict(self) -> dict[str, float | int | bool | str]:
         return {
@@ -73,6 +80,7 @@ class ForceResult:
             "window": self.window,
             "max_final_residual": self.max_final_residual,
             "converged": self.converged,
+            "forces_stationary": self.forces_stationary,
             "reason": self.reason,
         }
 
@@ -286,21 +294,23 @@ def assess(
     residuals = read_final_residuals(case_dir)
     max_residual = max(residuals.values()) if residuals else float("nan")
 
+    force_problems: list[str] = []
     problems: list[str] = []
     if n < criteria.min_window:
         problems.append(f"only {n} iterations recorded (need >= {criteria.min_window})")
     if not math.isfinite(cd_mean):
         problems.append("Cd is not finite")
     if rel_drift > criteria.max_relative_drift:
-        problems.append(
+        force_problems.append(
             f"Cd still drifting: {rel_drift:.2%} across the window "
             f"(limit {criteria.max_relative_drift:.2%})"
         )
     if rel_osc > criteria.max_relative_oscillation:
-        problems.append(
+        force_problems.append(
             f"Cd oscillating: sigma/mean {rel_osc:.2%} "
             f"(limit {criteria.max_relative_oscillation:.2%})"
         )
+    problems.extend(force_problems)
     if residuals and max_residual > criteria.max_residual:
         worst = max(residuals, key=lambda k: residuals[k])
         problems.append(
@@ -311,6 +321,13 @@ def assess(
         problems.append("no solverInfo residual data found")
 
     converged = not problems
+    stationary = not force_problems and n >= criteria.min_window and math.isfinite(cd_mean)
+    if stationary and not converged:
+        problems.append(
+            "Cd is stationary but the solver did not converge: a steady solver "
+            "that cannot reach a steady state has not solved the problem "
+            "(consider URANS with time averaging)"
+        )
     result = ForceResult(
         cd=cd_mean,
         cl=cl_mean,
@@ -321,6 +338,7 @@ def assess(
         window=window,
         max_final_residual=max_residual,
         converged=converged,
+        forces_stationary=stationary,
         reason="converged" if converged else "; ".join(problems),
     )
     log.info(

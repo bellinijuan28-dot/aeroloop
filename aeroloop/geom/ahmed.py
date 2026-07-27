@@ -262,8 +262,6 @@ def build_mesh(geom: AhmedGeometry) -> trimesh.Trimesh:
             )
 
     body = side_solid.intersection(plan_solid)
-    if isinstance(body, list):  # pragma: no cover - backend dependent
-        raise GeometryError("boolean intersection returned multiple bodies")
 
     if geom.include_stilts:
         body = trimesh.boolean.union([body, *_stilts(geom)])
@@ -278,8 +276,8 @@ def _assert_valid(mesh: trimesh.Trimesh, geom: AhmedGeometry) -> None:
     """Hard-fail on any property that would make the mesh unusable for CFD."""
     if not mesh.is_watertight:
         raise GeometryError(
-            f"Ahmed body at {geom.slant_angle_deg} deg is not watertight "
-            f"({len(trimesh.repair.broken_faces(mesh))} broken faces)"
+            f"Ahmed body at {geom.slant_angle_deg} deg is not watertight; "
+            f"{len(mesh.faces)} faces, euler number {mesh.euler_number}"
         )
     if mesh.body_count != 1:
         raise GeometryError(

@@ -16,6 +16,7 @@ import subprocess
 import time
 from dataclasses import dataclass, replace
 from pathlib import Path
+from typing import Callable, TypeVar
 
 from aeroloop.cfd.case import CaseSpec, MeshSpec, background_grid, write_case
 from aeroloop.errors import MeshError, SolverError
@@ -24,6 +25,8 @@ from aeroloop.logging_setup import get_logger
 log = get_logger(__name__)
 
 DEFAULT_IMAGE = "opencfd/openfoam-default:2406"
+
+_T = TypeVar("_T")
 
 
 @dataclass(frozen=True)
@@ -180,7 +183,7 @@ def parse_check_mesh(log_path: Path) -> MeshStats:
     marker = full.rfind("Check mesh")
     text = full[marker:] if marker != -1 else full
 
-    def _first(pattern: str, cast, default):
+    def _first(pattern: str, cast: Callable[[str], _T], default: _T) -> _T:
         m = re.search(pattern, text)
         return cast(m.group(1)) if m else default
 

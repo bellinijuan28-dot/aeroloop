@@ -28,7 +28,7 @@ class JsonFormatter(logging.Formatter):
     ``case_dir`` travels with the record.
     """
 
-    converter = time.gmtime
+    converter = staticmethod(time.gmtime)
 
     def format(self, record: logging.LogRecord) -> str:
         payload: dict[str, Any] = {

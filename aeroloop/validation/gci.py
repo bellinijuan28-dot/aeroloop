@@ -57,7 +57,7 @@ class Grid:
             raise ConfigError(f"grid {self.name!r} has {self.n_cells} cells")
         if self.domain_volume_m3 <= 0.0:
             raise ConfigError(f"grid {self.name!r} has non-positive domain volume")
-        return (self.domain_volume_m3 / self.n_cells) ** (1.0 / 3.0)
+        return float((self.domain_volume_m3 / self.n_cells) ** (1.0 / 3.0))
 
 
 @dataclass(frozen=True)

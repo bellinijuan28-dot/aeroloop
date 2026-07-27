@@ -162,8 +162,8 @@ def _plot_cd_comparison(cases: list[CaseOutcome]) -> str | None:
         return None
 
     labels = [c.name.replace("ahmed_", "").replace("drivaerml_", "") for c in scored]
-    computed = [c.cd for c in scored]
-    reference = [c.reference_value for c in scored]
+    computed = [float(c.cd) for c in scored if c.cd is not None]
+    reference = [float(c.reference_value) for c in scored if c.reference_value is not None]
     x = range(len(scored))
     width = 0.38
 

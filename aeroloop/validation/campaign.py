@@ -34,7 +34,12 @@ from aeroloop.logging_setup import get_logger
 from aeroloop.provenance.db import ProvenanceDB
 from aeroloop.provenance.gate import code_version, config_hash
 from aeroloop.validation import references
-from aeroloop.validation.ahmed_case import DEFAULT_LEVELS, blockage_ratio, build_spec
+from aeroloop.validation.ahmed_case import (
+    DEFAULT_LEVELS,
+    AhmedMeshLevel,
+    blockage_ratio,
+    build_spec,
+)
 from aeroloop.validation.drivaerml import (
     DATASET_CITATION,
     REFERENCE_METHOD_NOTE,
@@ -203,7 +208,7 @@ def evaluate_ahmed(
     runs_dir: Path,
     criteria: GateCriteria,
     angles: Sequence[float] = (25.0, 35.0),
-    levels=DEFAULT_LEVELS,
+    levels: Sequence[AhmedMeshLevel] = DEFAULT_LEVELS,
     reference_overrides: dict[float, float] | None = None,
 ) -> tuple[list[CaseOutcome], dict[str, GciResult]]:
     """Score every Ahmed case and run the grid-convergence study per angle."""
@@ -253,7 +258,7 @@ def evaluate_ahmed(
                 )
                 for name, o, vol in ordered
             ]
-            gci_results[f"{angle:g}deg"] = grid_convergence(*grids)
+            gci_results[f"{angle:g}deg"] = grid_convergence(grids[0], grids[1], grids[2])
         else:
             log.warning(
                 "grid convergence skipped",
@@ -412,7 +417,7 @@ def decide(
     else:
         computed = [o.cd for o in scored_drivaer if o.cd is not None]
         reference = [o.reference_value for o in scored_drivaer if o.reference_value]
-        rho = spearman(computed, reference)  # type: ignore[arg-type]
+        rho = spearman(computed, reference)
         caveats.append(f"DrivAerML Cd rank correlation (Spearman) = {rho:.3f}")
         if rho < 0.85:
             blocking.append(

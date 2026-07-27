@@ -33,6 +33,17 @@ SCHEMA_VERSION = 1
 GateStatus = Literal["PASS", "FAIL"]
 DesignStatus = Literal["VALID", "INVALID", "PENDING"]
 
+def _require_rowid(cursor: sqlite3.Cursor) -> int:
+    """Return the row id of the row just inserted.
+
+    SQLite types ``lastrowid`` as optional; if it is ever None the insert did
+    not happen and every downstream foreign key would be silently wrong.
+    """
+    if cursor.lastrowid is None:
+        raise ProvenanceError("INSERT did not produce a row id")
+    return int(cursor.lastrowid)
+
+
 _SCHEMA = """
 PRAGMA foreign_keys = ON;
 
@@ -190,7 +201,7 @@ class ProvenanceDB:
             "solver_version) VALUES (?, 'RUNNING', ?, ?, ?)",
             (time.time(), code_version, config_hash, solver_version),
         )
-        gate_id = int(cur.lastrowid)
+        gate_id = _require_rowid(cur)
         log.info("gate run started", extra={"gate_run_id": gate_id})
         return gate_id
 
@@ -226,7 +237,7 @@ class ProvenanceDB:
                 json.dumps(detail or {}),
             ),
         )
-        return int(cur.lastrowid)
+        return _require_rowid(cur)
 
     def finish_gate(
         self,
@@ -326,7 +337,7 @@ class ProvenanceDB:
                 f"cd={cd!r}, cl={cl!r}): {exc}. An INVALID design must not carry "
                 "force coefficients, and a VALID one must."
             ) from exc
-        return int(cur.lastrowid)
+        return _require_rowid(cur)
 
     def record_run(
         self,
@@ -352,7 +363,7 @@ class ProvenanceDB:
                 json.dumps(detail or {}),
             ),
         )
-        return int(cur.lastrowid)
+        return _require_rowid(cur)
 
     # --------------------------------------------------------------- budget
 
@@ -375,11 +386,11 @@ class ProvenanceDB:
                 "Call set_budget() first -- an unbounded campaign can exhaust an "
                 "entire compute grant unattended."
             )
-        used = row["used_seconds"] + seconds
+        used = float(row["used_seconds"]) + seconds
         self._conn.execute(
             "UPDATE budget SET used_seconds = ? WHERE campaign = ?", (used, campaign)
         )
-        return row["limit_seconds"] - used
+        return float(row["limit_seconds"]) - used
 
     def budget_remaining(self, campaign: str) -> float:
         row = self._conn.execute(
@@ -388,4 +399,4 @@ class ProvenanceDB:
         ).fetchone()
         if row is None:
             raise ProvenanceError(f"no compute budget set for campaign {campaign!r}")
-        return row["limit_seconds"] - row["used_seconds"]
+        return float(row["limit_seconds"]) - float(row["used_seconds"])

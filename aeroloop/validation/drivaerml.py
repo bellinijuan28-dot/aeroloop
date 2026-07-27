@@ -78,7 +78,7 @@ class DrivAerMLRun:
 def _fetch(url: str, timeout: float = 60.0) -> str:
     try:
         with urllib.request.urlopen(url, timeout=timeout) as response:
-            return response.read().decode("utf-8")
+            return str(response.read().decode("utf-8"))
     except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError) as exc:
         raise ReferenceDataError(
             f"could not fetch DrivAerML reference data from {url}: {exc}"

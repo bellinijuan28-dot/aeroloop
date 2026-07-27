@@ -1,0 +1,87 @@
+# Ahmed-body validation case setup.
+#
+# These values define the CFD setup whose credibility the Phase-0 gate
+# establishes. Changing any of them invalidates the gate result, which is why
+# the config hash is stored alongside every verdict.
+
+geometry:
+  # Ahmed, Ramm & Faltin (1984), SAE 840300, Fig. 1. Source drawing is in mm.
+  length_m: 1.044
+  width_m: 0.389
+  height_m: 0.288
+  ground_clearance_m: 0.050
+  front_radius_m: 0.100
+  slant_length_m: 0.222
+  # Frontal area used to normalise all published coefficients. Exactly
+  # width*height = 0.112032; the literature rounds to 0.112 and every quoted Cd
+  # is normalised by the rounded value, so we match it.
+  reference_area_m2: 0.112
+  # The wind-tunnel model is stilt-mounted and the measured Cd includes stilt
+  # interference drag. Omitting them biases Cd low by roughly 0.005-0.010.
+  include_stilts: false
+
+flow:
+  # ERCOFTAC AC1-05 EXP-2 (Lienhart & Becker) and Meile et al. (2011).
+  # Re_L = 40 * 1.044 / 1.5e-5 = 2.784e6.
+  u_inf_m_s: 40.0
+  physics: air_20c
+  # Good wind-tunnel freestream turbulence: 0.2%.
+  turbulence_intensity: 0.002
+  turbulence_length_scale_m: 0.01
+
+boundary_conditions:
+  # STATIONARY floor, not a moving ground. The reference experiments used a
+  # fixed tunnel floor with a developing boundary layer, and the published
+  # coefficients include that effect. Vehicle cases use ground: moving.
+  ground: stationary
+  half_model: true
+  yaw_deg: 0.0
+
+domain:
+  # Multiples of body length. Reduced from the vehicle-case farfield (3/8/5/5)
+  # to keep the refinement study affordable; blockage is ~0.8%, low enough that
+  # no blockage correction is applied.
+  upstream_lengths: 2.0
+  downstream_lengths: 5.0
+  side_lengths: 2.5
+  top_lengths: 2.5
+
+turbulence:
+  model: kOmegaSST
+  wall_treatment: wall_functions
+  yplus_target_min: 30
+  yplus_target_max: 300
+
+numerics:
+  solver: simpleFoam
+  # SIMPLEC. With classic SIMPLE and zero non-orthogonal correctors the pressure
+  # residual plateaued at 1.6e-2 on a mesh with 58 degrees of non-orthogonality
+  # and never moved; correcting this changed Cd on the medium grid by 3%.
+  consistent: true
+  n_non_orthogonal_correctors: 2
+  relaxation:
+    p: 1.0
+    U: 0.9
+    k: 0.9
+    omega: 0.9
+  end_iteration: 2500
+  potential_flow_init: true
+
+mesh_refinement_study:
+  # Only the background cell size varies; all snappyHexMesh refinement levels
+  # are held fixed so every cell size scales by one constant ratio, which is
+  # what Richardson extrapolation assumes. Ratio r = sqrt(2) ~ 1.414 > 1.3.
+  levels:
+    coarse: { base_cell_m: 0.160 }
+    medium: { base_cell_m: 0.113 }
+    fine:   { base_cell_m: 0.080 }
+  surface_refinement_levels: [3, 4]
+  n_layers: 3
+
+convergence:
+  # Residuals AND a stationary windowed mean of Cd. Never residuals alone.
+  window_fraction: 0.25
+  min_window_iterations: 100
+  max_relative_cd_drift: 0.005
+  max_relative_cd_oscillation: 0.005
+  max_residual: 1.0e-3
